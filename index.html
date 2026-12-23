@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Passport Photo Studio — Crop, Remove BG, Print Sheets</title>
+<style>
+  :root{--bg:#0d1017;--panel:#151a24;--panel2:#1b2231;--line:#28324a;--ink:#e8edf7;--dim:#93a1bb;
+        --accent:#ffb020;--accent2:#ff7a45;--ok:#37d99a;--radius:14px}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;background:radial-gradient(1000px 500px at 80% -10%,#24304d 0,var(--bg) 55%);
+       color:var(--ink);overflow-x:hidden;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
+  header{display:flex;align-items:center;gap:12px;padding:16px 20px 6px;flex-wrap:wrap}
+  header h1{font-size:20px;margin:0;letter-spacing:.2px}
+  header .sub{color:var(--dim);font-size:12.5px}
+  .badge{background:linear-gradient(90deg,var(--accent),var(--accent2));color:#1a1206;font-weight:700;
+         border-radius:999px;padding:3px 10px;font-size:11.5px}
+  main>*{min-width:0}
+  main{display:grid;grid-template-columns:300px 1fr 320px;gap:16px;padding:14px 20px 24px;align-items:start}
+  @media(max-width:1080px){main{grid-template-columns:1fr 1fr}}
+  @media(max-width:720px){main{grid-template-columns:minmax(0,1fr);padding:10px 12px 20px}
+    header{padding:14px 14px 4px}header h1{font-size:18px}
+    .card{padding:14px;overflow:hidden}.check{align-items:flex-start}
+    .stageWrap{position:static}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--dim);margin:0 0 12px}
+  .step{display:flex;align-items:center;gap:8px}
+  .step b{width:22px;height:22px;border-radius:50%;background:var(--accent);color:#1a1206;
+          display:grid;place-items:center;font-size:12px;flex:none}
+  label{display:block;font-size:12.5px;color:var(--dim);margin:12px 0 5px}
+  select,input[type=number],input[type=text]{width:100%;max-width:100%;min-width:0;background:var(--panel2);color:var(--ink);
+    border:1px solid var(--line);border-radius:9px;padding:9px 10px;font-size:14px}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:10px;
+         padding:10px 12px;font-size:13.5px;cursor:pointer;font-weight:600}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:linear-gradient(90deg,var(--accent),var(--accent2));color:#1a1206;border:none}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .btns{display:grid;gap:8px;margin-top:12px}
+  #drop{border:2px dashed var(--line);border-radius:var(--radius);padding:22px 14px;text-align:center;
+        cursor:pointer;color:var(--dim);transition:.15s}
+  #drop:hover,#drop.over{border-color:var(--accent);color:var(--ink);background:#1a2132}
+  #drop .big{font-size:30px}
+  .swatches{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+  .sw{width:34px;height:34px;border-radius:9px;border:2px solid var(--line);cursor:pointer;padding:0}
+  .sw.on{border-color:var(--accent);transform:scale(1.08)}
+  input[type=color]{width:34px;height:34px;border:none;background:none;padding:0;cursor:pointer}
+  @media(min-width:1081px){.stageWrap{position:sticky;top:14px}}
+  #stage{width:100%;border-radius:var(--radius);background:
+    repeating-conic-gradient(#1c2333 0 25%,#161c29 0 50%) 0 0/22px 22px;
+    touch-action:none;overscroll-behavior:contain;cursor:grab;display:block}
+  #stage:active{cursor:grabbing}
+  .hint{color:var(--dim);font-size:12px;margin-top:8px;text-align:center}
+  #sheet{width:100%;border-radius:10px;background:#fff;display:block}
+  .meta{color:var(--dim);font-size:12.5px;margin-top:8px}
+  .meta b{color:var(--ink)}
+  .check{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:13px;margin-top:10px;cursor:pointer}
+  .check input{accent-color:var(--accent);width:16px;height:16px}
+  #toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,80px);background:#101623;
+         border:1px solid var(--accent);color:var(--ink);padding:11px 18px;border-radius:999px;
+         transition:.25s;z-index:9;font-weight:600;box-shadow:0 10px 30px #000a}
+  #toast.show{transform:translate(-50%,0)}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid #0006;border-top-color:#1a1206;
+        border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <span class="badge">📸 STUDIO</span>
+  <h1>Passport Photo Studio</h1>
+  <span class="sub">Upload → crop → remove background → fill colour → Indian sizes → batch print sheet → PDF / image. Everything runs in your browser; your photo never leaves your device.</span>
+</header>
+
+<main>
+  <!-- LEFT: photo setup -->
+  <section class="card">
+    <h2 class="step"><b>1</b> Upload photo</h2>
+    <div id="drop"><div class="big">🖼️</div>Tap or drop an image here<br><small>JPG · PNG · WEBP</small></div>
+    <input type="file" id="file" accept="image/*" hidden>
+
+    <label>Photo size (India)</label>
+    <select id="size"></select>
+    <div class="row" id="customRow" hidden>
+      <div><label>Width (mm)</label><input type="number" id="cw" value="35" min="10" max="200"></div>
+      <div><label>Height (mm)</label><input type="number" id="ch" value="45" min="10" max="200"></div>
+    </div>
+    <label>Print quality (DPI)</label>
+    <select id="dpi"><option value="300" selected>300 DPI — print</option>
+      <option value="600">600 DPI — extra sharp</option><option value="150">150 DPI — small file</option></select>
+
+    <h2 class="step" style="margin-top:22px"><b>2</b> Background</h2>
+    <div class="btns">
+      <button id="removeBg" class="primary" disabled>✂️ Remove background</button>
+      <button id="restoreBg" disabled>↩️ Restore original</button>
+    </div>
+    <label>Removal strength <span id="tolVal"></span></label>
+    <input type="range" id="tol" min="8" max="90" value="34">
+    <label class="check"><input type="checkbox" id="globalKey"> Also remove matching colour everywhere (not just edges)</label>
+    <label>Fill background colour</label>
+    <div class="swatches" id="swatches"></div>
+    <div class="meta">Tip: removal works best when the original background is one plain colour, like a wall or studio backdrop.</div>
+  </section>
+
+  <!-- CENTER: crop stage -->
+  <section class="card stageWrap">
+    <h2 class="step"><b>3</b> Crop &amp; position</h2>
+    <canvas id="stage" width="720" height="720"></canvas>
+    <div class="hint">Drag to move · pinch or scroll to zoom · keep eyes on the upper guide line</div>
+    <label>Zoom</label>
+    <input type="range" id="zoom" min="20" max="400" value="100">
+    <label>Rotate <span id="rotVal">0°</span></label>
+    <input type="range" id="rot" min="-30" max="30" value="0" step="0.5">
+    <div class="btns" style="grid-template-columns:1fr 1fr">
+      <button id="fit">⤢ Fit to frame</button>
+      <button id="center">◎ Centre face area</button>
+    </div>
+  </section>
+
+  <!-- RIGHT: print sheet + download -->
+  <section class="card">
+    <h2 class="step"><b>4</b> Batch print sheet</h2>
+    <label>Paper size</label>
+    <select id="paper"></select>
+    <div class="row">
+      <div><label>Copies</label><input type="number" id="copies" value="8" min="1" max="200"></div>
+      <div><label>Gap (mm)</label><input type="number" id="gap" value="3" min="0" max="20" step="0.5"></div>
+    </div>
+    <label class="check"><input type="checkbox" id="fillPage" checked> Fill the whole page (max copies)</label>
+    <label class="check"><input type="checkbox" id="cutLines" checked> Show light cut lines</label>
+    <label class="check"><input type="checkbox" id="landscape"> Landscape paper</label>
+    <div style="margin-top:14px"><canvas id="sheet" width="620" height="877"></canvas></div>
+    <div class="meta" id="sheetMeta"></div>
+
+    <h2 class="step" style="margin-top:22px"><b>5</b> Download</h2>
+    <div class="btns">
+      <button id="dlPdf" class="primary" disabled>⬇️ Print sheet as PDF</button>
+      <button id="dlSheet" disabled>⬇️ Print sheet as JPG</button>
+      <button id="dlPhoto" disabled>⬇️ Single photo as JPG</button>
+      <button id="dlPng" disabled>⬇️ Single photo as PNG (transparent if BG removed)</button>
+    </div>
+    <div class="meta">PDF is made at exact paper size — print at <b>100% / Actual size</b>, not “Fit to page”.</div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const SIZES=[
+ ["India Passport — 51 × 51 mm (2×2 inch)",51,51],
+ ["Passport / Visa — 35 × 45 mm",35,45],
+ ["Stamp size — 25 × 30 mm",25,30],
+ ["PAN card — 25 × 35 mm",25,35],
+ ["Aadhaar / ID card — 35 × 45 mm",35,45],
+ ["Driving licence — 35 × 45 mm",35,45],
+ ["School / college ID — 30 × 40 mm",30,40],
+ ["Postcard photo — 89 × 127 mm (3.5×5 in)",89,127],
+ ["Custom size…",0,0],
+];
+const PAPERS=[
+ ["A4 — 210 × 297 mm",210,297],["A5 — 148 × 210 mm",148,210],
+ ["A6 — 105 × 148 mm",105,148],["Letter — 216 × 279 mm",216,279],
+ ["Legal — 216 × 356 mm",216,356],["4 × 6 inch photo paper",101.6,152.4],
+ ["5 × 7 inch photo paper",127,177.8],["A3 — 297 × 420 mm",297,420],
+];
+const COLORS=["#ffffff","#eaf2ff","#cfe3ff","#8ec9ff","#2e6fd8","#f3f3f3","#ffe9ec","#e8f7ee","#000000"];
+for(const [n,w,h] of SIZES){const o=document.createElement("option");o.textContent=n;o.value=w+"x"+h;$("size").append(o);}
+$("size").value="35x45";
+for(const [n,w,h] of PAPERS){const o=document.createElement("option");o.textContent=n;o.value=w+"x"+h;$("paper").append(o);}
+let bgColor="#ffffff";
+for(const c of COLORS){
+  const b=document.createElement("button");b.className="sw"+(c===bgColor?" on":"");b.style.background=c;b.title=c;
+  b.onclick=()=>{bgColor=c;document.querySelectorAll(".sw").forEach(x=>x.classList.toggle("on",x===b));draw();};
+  $("swatches").append(b);
+}
+const picker=document.createElement("input");picker.type="color";picker.value="#ffffff";picker.title="Custom colour";
+picker.oninput=()=>{bgColor=picker.value;document.querySelectorAll(".sw").forEach(x=>x.classList.remove("on"));draw();};
+$("swatches").append(picker);
+
+let img=null, srcCanvas=null, cutCanvas=null, bgRemoved=false;
+let scale=1, ox=0, oy=0, rot=0;               // image transform on stage
+const stage=$("stage"), sctx=stage.getContext("2d");
+function photoMM(){
+  if($("size").value==="0x0")return[+$("cw").value||35,+$("ch").value||45];
+  return $("size").value.split("x").map(Number);
+}
+function cropRect(){
+  const [w,h]=photoMM(), a=w/h, S=stage.width;
+  let cw=S*.72, ch=cw/a;
+  if(ch>S*.86){ch=S*.86;cw=ch*a;}
+  return{x:(S-cw)/2,y:(S-ch)/2,w:cw,h:ch};
+}
+function activeSource(){return bgRemoved&&cutCanvas?cutCanvas:srcCanvas;}
+let drawQueued=false;
+function draw(){
+  if(drawQueued)return;drawQueued=true;
+  requestAnimationFrame(()=>{drawQueued=false;drawNow();});
+}
+function drawNow(){
+  const S=stage.width, r=cropRect();
+  sctx.clearRect(0,0,S,S);
+  if(img){
+    const src=activeSource();
+    sctx.save();
+    sctx.beginPath();sctx.rect(r.x,r.y,r.w,r.h);sctx.clip();
+    sctx.fillStyle=bgColor;sctx.fillRect(r.x,r.y,r.w,r.h);
+    sctx.translate(S/2+ox,S/2+oy);sctx.rotate(rot*Math.PI/180);sctx.scale(scale,scale);
+    sctx.drawImage(src,-src.width/2,-src.height/2);
+    sctx.restore();
+    /* dim outside crop */
+    sctx.fillStyle="rgba(5,8,14,.62)";
+    sctx.fillRect(0,0,S,r.y);sctx.fillRect(0,r.y+r.h,S,S-r.y-r.h);
+    sctx.fillRect(0,r.y,r.x,r.h);sctx.fillRect(r.x+r.w,r.y,S-r.x-r.w,r.h);
+    /* faint full image outside for positioning */
+    sctx.save();sctx.globalAlpha=.35;
+    sctx.translate(S/2+ox,S/2+oy);sctx.rotate(rot*Math.PI/180);sctx.scale(scale,scale);
+    sctx.globalCompositeOperation="destination-over";
+    sctx.drawImage(src,-src.width/2,-src.height/2);sctx.restore();
+  }else{
+    sctx.fillStyle="#93a1bb";sctx.font="600 26px system-ui";sctx.textAlign="center";
+    sctx.fillText("Upload a photo to begin",S/2,S/2);
+  }
+  /* frame + guides */
+  sctx.strokeStyle="#ffb020";sctx.lineWidth=3;sctx.strokeRect(r.x,r.y,r.w,r.h);
+  sctx.strokeStyle="rgba(255,255,255,.35)";sctx.lineWidth=1;sctx.setLineDash([6,6]);
+  for(const f of[1/3,2/3]){sctx.beginPath();sctx.moveTo(r.x+r.w*f,r.y);sctx.lineTo(r.x+r.w*f,r.y+r.h);sctx.stroke();}
+  sctx.strokeStyle="rgba(55,217,154,.8)";
+  sctx.beginPath();sctx.moveTo(r.x,r.y+r.h*.38);sctx.lineTo(r.x+r.w,r.y+r.h*.38);sctx.stroke();
+  sctx.setLineDash([]);
+  clearTimeout(drawNow._t);drawNow._t=setTimeout(drawSheet,140);
+}
+function fit(){
+  if(!img)return;
+  const r=cropRect();
+  scale=Math.max(r.w/img.width,r.h/img.height)*1.02;
+  ox=oy=0;$("zoom").value=100;draw();
+}
+/* ---- upload ---- */
+const drop=$("drop"), file=$("file");
+drop.onclick=()=>file.click();
+["dragover","dragenter"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add("over");}));
+["dragleave","drop"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove("over");}));
+drop.addEventListener("drop",ev=>loadFile(ev.dataTransfer.files[0]));
+file.onchange=()=>loadFile(file.files[0]);
+addEventListener("paste",ev=>{const f=[...ev.clipboardData.files].find(f=>f.type.startsWith("image"));if(f)loadFile(f);});
+function loadFile(f){
+  if(!f||!f.type.startsWith("image"))return toast("Please choose an image file");
+  const url=URL.createObjectURL(f), im=new Image();
+  im.onload=()=>{
+    img=im;bgRemoved=false;cutCanvas=null;rot=0;$("rot").value=0;$("rotVal").textContent="0°";
+    const max=1600,k=Math.min(1,max/Math.max(im.width,im.height));
+    srcCanvas=document.createElement("canvas");
+    srcCanvas.width=Math.round(im.width*k);srcCanvas.height=Math.round(im.height*k);
+    srcCanvas.getContext("2d").drawImage(im,0,0,srcCanvas.width,srcCanvas.height);
+    img={width:srcCanvas.width,height:srcCanvas.height};
+    for(const id of["removeBg","dlPdf","dlSheet","dlPhoto","dlPng"])$(id).disabled=false;
+    $("restoreBg").disabled=true;
+    drop.innerHTML=`<div class="big">✅</div>${f.name}<br><small>${im.width} × ${im.height} px — tap to change</small>`;
+    fit();toast("Photo loaded — drag to position it in the frame");
+  };
+  im.src=url;
+}
+/* ---- drag / pinch / wheel ---- */
+let drag=null;const pointers=new Map();let pinchD=0;
+stage.addEventListener("pointerdown",e=>{stage.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pointers.size===1)drag=[e.clientX,e.clientY,ox,oy];
+  if(pointers.size===2){const p=[...pointers.values()];pinchD=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);}});
+stage.addEventListener("pointermove",e=>{
+  if(!pointers.has(e.pointerId))return;
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  const k=stage.width/stage.getBoundingClientRect().width;
+  if(pointers.size===2){
+    const p=[...pointers.values()],d=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);
+    if(pinchD)scale*=d/pinchD;pinchD=d;draw();return;
+  }
+  if(drag){ox=drag[2]+(e.clientX-drag[0])*k;oy=drag[3]+(e.clientY-drag[1])*k;draw();}
+});
+const endP=e=>{pointers.delete(e.pointerId);if(!pointers.size)drag=null;};
+stage.addEventListener("pointerup",endP);stage.addEventListener("pointercancel",endP);
+stage.addEventListener("wheel",e=>{e.preventDefault();scale*=e.deltaY<0?1.06:1/1.06;draw();},{passive:false});
+let baseScale=1;
+$("zoom").oninput=e=>{if(!img)return;if(!baseScale)baseScale=scale;
+  scale=baseScale*(+e.target.value)/100;draw();};
+$("zoom").addEventListener("pointerdown",()=>baseScale=scale*100/(+$("zoom").value||100));
+$("rot").oninput=e=>{rot=+e.target.value;$("rotVal").textContent=rot+"°";draw();};
+$("fit").onclick=fit;
+$("center").onclick=()=>{ox=0;oy=0;draw();};
+$("size").onchange=()=>{$("customRow").hidden=$("size").value!=="0x0";fit();};
+$("cw").oninput=$("ch").oninput=draw;
+$("dpi").onchange=draw;
+$("tol").oninput=e=>$("tolVal").textContent="("+e.target.value+")";$("tol").dispatchEvent(new Event("input"));
+
+/* ---- background removal: flood fill from edges ---- */
+$("removeBg").onclick=async()=>{
+  if(!srcCanvas)return;
+  const btn=$("removeBg");btn.disabled=true;btn.innerHTML='<span class="spin"></span>Removing…';
+  await new Promise(r=>setTimeout(r,30));
+  try{
+    cutCanvas=removeBackground(srcCanvas,+$("tol").value,$("globalKey").checked);
+    bgRemoved=true;$("restoreBg").disabled=false;draw();
+    toast("Background removed — pick a fill colour");
+  }catch(err){toast("Could not remove background: "+err.message);}
+  btn.disabled=false;btn.textContent="✂️ Remove background";
+};
+$("restoreBg").onclick=()=>{bgRemoved=false;$("restoreBg").disabled=true;draw();};
+function removeBackground(src,tol,globalKey){
+  const w=src.width,h=src.height;
+  const c=document.createElement("canvas");c.width=w;c.height=h;
+  const ctx=c.getContext("2d");ctx.drawImage(src,0,0);
+  const d=ctx.getImageData(0,0,w,h),px=d.data;
+  /* average border colour */
+  let R=0,G=0,B=0,n=0;
+  const sample=(x,y)=>{const i=(y*w+x)*4;R+=px[i];G+=px[i+1];B+=px[i+2];n++;};
+  for(let x=0;x<w;x+=4){sample(x,0);sample(x,h-1);}
+  for(let y=0;y<h;y+=4){sample(0,y);sample(w-1,y);}
+  R/=n;G/=n;B/=n;
+  const dist=i=>Math.hypot(px[i]-R,px[i+1]-G,px[i+2]-B);
+  const seen=new Uint8Array(w*h),stack=[];
+  const push=(x,y)=>{if(x<0||y<0||x>=w||y>=h)return;const p=y*w+x;
+    if(!seen[p]&&dist(p*4)<tol*2.2){seen[p]=1;stack.push(p);}};
+  for(let x=0;x<w;x++){push(x,0);push(x,h-1);}
+  for(let y=0;y<h;y++){push(0,y);push(w-1,y);}
+  while(stack.length){
+    const p=stack.pop(),x=p%w,y=(p/w)|0;
+    push(x+1,y);push(x-1,y);push(x,y+1);push(x,y-1);
+  }
+  const feather=tol*1.1;
+  for(let p=0;p<w*h;p++){
+    const i=p*4,dd=dist(i);
+    if(seen[p]||(globalKey&&dd<tol*2.2)){
+      px[i+3]=Math.round(255*Math.min(1,Math.max(0,(dd-tol*1.15)/feather)));
+    }
+  }
+  ctx.putImageData(d,0,0);
+  return c;
+}
+/* ---- render one photo at exact size ---- */
+function renderPhoto(transparent,maxPx){
+  const [mw,mh]=photoMM(),dpi=+$("dpi").value;
+  let W=Math.round(mw/25.4*dpi),H=Math.round(mh/25.4*dpi);
+  if(maxPx&&Math.max(W,H)>maxPx){const k=maxPx/Math.max(W,H);W=Math.round(W*k);H=Math.round(H*k);}
+  const c=document.createElement("canvas");c.width=W;c.height=H;
+  const ctx=c.getContext("2d"),r=cropRect(),k=W/r.w;
+  if(!transparent){ctx.fillStyle=bgColor;ctx.fillRect(0,0,W,H);}
+  const src=activeSource();
+  ctx.translate(W/2+ox*k,H/2+oy*k);ctx.rotate(rot*Math.PI/180);ctx.scale(scale*k,scale*k);
+  ctx.drawImage(src,-src.width/2,-src.height/2);
+  return c;
+}
+/* ---- batch sheet ---- */
+function sheetLayout(){
+  let [pw,ph]=$("paper").value.split("x").map(Number);
+  if($("landscape").checked)[pw,ph]=[ph,pw];
+  const [mw,mh]=photoMM(),gap=+$("gap").value||0,margin=8;
+  const cols=Math.max(1,Math.floor((pw-margin*2+gap)/(mw+gap)));
+  const rows=Math.max(1,Math.floor((ph-margin*2+gap)/(mh+gap)));
+  const max=cols*rows;
+  const copies=$("fillPage").checked?max:Math.min(max,Math.max(1,+$("copies").value||1));
+  return{pw,ph,mw,mh,gap,margin,cols,rows,max,copies};
+}
+function renderSheet(pxPerMM){
+  const L=sheetLayout();
+  const c=document.createElement("canvas");
+  c.width=Math.round(L.pw*pxPerMM);c.height=Math.round(L.ph*pxPerMM);
+  const ctx=c.getContext("2d");
+  ctx.fillStyle="#ffffff";ctx.fillRect(0,0,c.width,c.height);
+  const photo=img?renderPhoto(false,Math.max(160,Math.round(L.mw*pxPerMM*2))):null;
+  const gridW=L.cols*L.mw+(L.cols-1)*L.gap,gridH=L.rows*L.mh+(L.rows-1)*L.gap;
+  const x0=(L.pw-gridW)/2,y0=(L.ph-gridH)/2;
+  for(let i=0;i<L.copies;i++){
+    const col=i%L.cols,row=(i/L.cols)|0;
+    const x=(x0+col*(L.mw+L.gap))*pxPerMM,y=(y0+row*(L.mh+L.gap))*pxPerMM;
+    const w=L.mw*pxPerMM,h=L.mh*pxPerMM;
+    if(photo)ctx.drawImage(photo,x,y,w,h);
+    else{ctx.fillStyle="#eef1f7";ctx.fillRect(x,y,w,h);}
+    if($("cutLines").checked){ctx.strokeStyle="rgba(120,130,150,.55)";ctx.lineWidth=1;
+      ctx.strokeRect(x+.5,y+.5,w-1,h-1);}
+  }
+  return{canvas:c,layout:L};
+}
+function drawSheet(){
+  const lay=sheetLayout();
+  const{canvas,layout:L}=renderSheet(620/Math.max(lay.pw,lay.ph));
+  const sh=$("sheet");sh.width=canvas.width;sh.height=canvas.height;
+  sh.getContext("2d").drawImage(canvas,0,0);
+  const [mw,mh]=photoMM();
+  $("sheetMeta").innerHTML=
+    `<b>${L.copies}</b> copies of <b>${mw} × ${mh} mm</b> on <b>${L.pw} × ${L.ph} mm</b> paper `+
+    `(${L.cols} × ${L.rows} grid, max ${L.max})`;
+  if($("fillPage").checked)$("copies").value=L.copies;
+}
+for(const id of["paper","copies","gap","fillPage","cutLines","landscape"])
+  $(id).addEventListener("input",drawSheet);
+/* ---- downloads ---- */
+function save(blob,name){
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast("Downloaded "+name);
+}
+const stamp=()=>new Date().toISOString().slice(0,10);
+$("dlPhoto").onclick=()=>renderPhoto(false).toBlob(b=>save(b,`passport-photo-${stamp()}.jpg`),"image/jpeg",.95);
+$("dlPng").onclick=()=>renderPhoto(bgRemoved).toBlob(b=>save(b,`passport-photo-${stamp()}.png`),"image/png");
+$("dlSheet").onclick=()=>{
+  const dpi=+$("dpi").value;
+  renderSheet(dpi/25.4).canvas.toBlob(b=>save(b,`photo-sheet-${stamp()}.jpg`),"image/jpeg",.95);
+};
+$("dlPdf").onclick=async()=>{
+  const dpi=+$("dpi").value;
+  const{canvas,layout:L}=renderSheet(dpi/25.4);
+  const jpg=await new Promise(r=>canvas.toBlob(r,"image/jpeg",.95));
+  const bytes=new Uint8Array(await jpg.arrayBuffer());
+  save(makePdf(bytes,canvas.width,canvas.height,L.pw,L.ph),`photo-sheet-${stamp()}.pdf`);
+};
+/* minimal single-page PDF with an embedded JPEG at exact paper size */
+function makePdf(jpg,w,h,pwMM,phMM){
+  const pw=(pwMM/25.4*72).toFixed(2),ph=(phMM/25.4*72).toFixed(2);
+  const enc=new TextEncoder(),parts=[],offsets=[];let len=0;
+  const push=x=>{const b=typeof x==="string"?enc.encode(x):x;parts.push(b);len+=b.length;};
+  push("%PDF-1.4\n");
+  const obj=(n,body)=>{offsets[n]=len;push(`${n} 0 obj\n`);push(body);push("\nendobj\n");};
+  obj(1,"<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2,"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  obj(3,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] `+
+        `/Resources << /XObject << /Im 4 0 R >> >> /Contents 5 0 R >>`);
+  offsets[4]=len;
+  push(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} `+
+       `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`);
+  push(jpg);push("\nendstream\nendobj\n");
+  const content=`q ${pw} 0 0 ${ph} 0 0 cm /Im Do Q`;
+  obj(5,`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  const xref=len;
+  push("xref\n0 6\n0000000000 65535 f \n");
+  for(let i=1;i<=5;i++)push(String(offsets[i]).padStart(10,"0")+" 00000 n \n");
+  push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(parts,{type:"application/pdf"});
+}
+let toastT;
+function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
+  clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),3200);}
+draw();
+</script>
+</body>
+</html>
