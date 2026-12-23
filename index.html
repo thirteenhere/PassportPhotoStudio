@@ -94,8 +94,9 @@
     <h2 class="step" style="margin-top:22px"><b>2</b> Background</h2>
     <label>Removal mode</label>
     <select id="bgMode">
-      <option value="ai" selected>✨ AI — best quality (first use downloads model)</option>
-      <option value="fast">⚡ Fast — plain background only</option>
+      <option value="modnet" selected>💇 Portrait AI — best hair transparency, fast</option>
+      <option value="ai">✨ AI general — any subject (slower, bigger download)</option>
+      <option value="fast">⚡ Fast — plain background only, instant</option>
     </select>
     <div class="btns">
       <button id="removeBg" class="primary" disabled>✂️ Remove background</button>
@@ -309,7 +310,22 @@ $("removeBg").onclick=async()=>{
   const btn=$("removeBg");btn.disabled=true;
   const prog=$("bgProg"),bar=$("bgBar"),status=$("bgStatus");
   try{
-    if($("bgMode").value==="ai"){
+    if($("bgMode").value==="modnet"){
+      btn.innerHTML='<span class="spin"></span>Portrait AI…';
+      prog.hidden=false;bar.style.width="4%";
+      status.textContent="Loading portrait matting model (first time only, then cached)…";
+      try{
+        cutCanvas=await modnetRemove(srcCanvas,p=>{
+          if(p&&p.status==="progress"&&p.progress!=null){
+            bar.style.width=Math.round(p.progress)+"%";
+            status.textContent="Downloading model… "+Math.round(p.progress)+"%";
+          }else if(p&&p.status==="ready")status.textContent="Matting hair edges…";
+        });
+      }catch(mErr){
+        status.textContent="Portrait AI unavailable ("+mErr.message+") — using fast mode.";
+        cutCanvas=removeBackground(srcCanvas,+$("tol").value,$("globalKey").checked);
+      }
+    }else if($("bgMode").value==="ai"){
       btn.innerHTML='<span class="spin"></span>AI removing…';
       prog.hidden=false;bar.style.width="4%";
       status.textContent="Loading AI model (first time only, then cached)…";
@@ -354,7 +370,38 @@ async function aiRemoveBackground(src,onProgress){
   const c=document.createElement("canvas");c.width=src.width;c.height=src.height;
   c.getContext("2d").drawImage(im,0,0,c.width,c.height);
   URL.revokeObjectURL(url);
-  return refineEdges(c);
+  return c;   /* keep soft alpha: hair transparency lives there */
+}
+/* MODNet portrait matting: small model, true alpha matte for hair */
+let modnetPipe=null;
+async function modnetRemove(src,onProgress){
+  if(!modnetPipe){
+    const t=await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2/dist/transformers.min.js");
+    t.env.allowLocalModels=false;t.env.useBrowserCache=true;
+    modnetPipe=await t.pipeline("background-removal","Xenova/modnet",
+      {dtype:"fp32",device:"wasm",progress_callback:onProgress});
+  }
+  const blob=await new Promise(r=>src.toBlob(r,"image/png"));
+  const url=URL.createObjectURL(blob);
+  try{
+    const out=await modnetPipe(url);
+    const raw=Array.isArray(out)?out[0]:out;
+    const c=document.createElement("canvas");c.width=src.width;c.height=src.height;
+    const ctx=c.getContext("2d");
+    if(raw.channels===4&&raw.width===src.width&&raw.height===src.height){
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(raw.data),raw.width,raw.height),0,0);
+    }else{
+      const mc=raw.toCanvas();
+      ctx.drawImage(src,0,0);
+      const d=ctx.getImageData(0,0,c.width,c.height);
+      const m=document.createElement("canvas");m.width=c.width;m.height=c.height;
+      m.getContext("2d").drawImage(mc,0,0,c.width,c.height);
+      const md=m.getContext("2d").getImageData(0,0,c.width,c.height).data;
+      for(let i=0;i<d.data.length;i+=4)d.data[i+3]=md[i];
+      ctx.putImageData(d,0,0);
+    }
+    return c;
+  }finally{URL.revokeObjectURL(url);}
 }
 /* clean semi-transparent fringe + despill edge colour */
 function refineEdges(c){
